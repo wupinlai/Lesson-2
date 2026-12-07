@@ -12,11 +12,27 @@
 """
 
 import os
+import re
 import sys
 import json
 import sqlite3
 import logging
 from datetime import datetime, timedelta
+
+AUTH_PARAM_RE = re.compile(r"([?&]Authorization=)[^&\s]+", re.IGNORECASE)
+
+
+def redact_sensitive(text: object) -> str:
+    """遮罩例外或 URL 字串中的 Authorization 金鑰參數。"""
+    return AUTH_PARAM_RE.sub(r"\1***", str(text))
+
+
+def normalize_forecast_values(min_t, max_t, pop: int):
+    """依資料契約檢查並正規化數值邊界 (min_t <= max_t, 0 <= pop <= 100)。"""
+    if min_t is not None and max_t is not None and min_t > max_t:
+        min_t, max_t = max_t, min_t
+    pop = max(0, min(100, int(pop)))
+    return min_t, max_t, pop
 
 # 配置日誌
 logging.basicConfig(
@@ -142,7 +158,7 @@ def fetch_from_cwa():
             logger.warning(f"CWA API 回應未成功: {data.get('result', {})}")
             return None
     except Exception as e:
-        logger.error(f"連線 CWA API 發生錯誤: {e}")
+        logger.error(f"連線 CWA API 發生錯誤: {redact_sensitive(e)}")
         return None
 
 
@@ -186,7 +202,7 @@ def fetch_cwa_warnings():
             if warnings:
                 return warnings
     except Exception as e:
-        logger.warning(f"擷取 CWA 警特報時發生異常 (非致命): {e}")
+        logger.warning(f"擷取 CWA 警特報時發生異常 (非致命): {redact_sensitive(e)}")
 
     return []
 
@@ -275,12 +291,17 @@ def parse_cwa_data(raw_data):
             max_val = max_t_list[i]["parameter"]["parameterName"]
             ci_val = ci_list[i]["parameter"]["parameterName"] if i < len(ci_list) else "舒適"
 
+            min_t_num = float(min_val) if min_val else None
+            max_t_num = float(max_val) if max_val else None
+            pop_num = int(pop_val) if pop_val and pop_val.isdigit() else 0
+            min_t_num, max_t_num, pop_num = normalize_forecast_values(min_t_num, max_t_num, pop_num)
+
             county_forecasts.append({
                 "start_time": wx_list[i].get("startTime"),
                 "end_time": wx_list[i].get("endTime"),
-                "min_t": float(min_val) if min_val else None,
-                "max_t": float(max_val) if max_val else None,
-                "pop": int(pop_val) if pop_val and pop_val.isdigit() else 0,
+                "min_t": min_t_num,
+                "max_t": max_t_num,
+                "pop": pop_num,
                 "wx": wx,
                 "ci": ci_val,
                 "icon": get_weather_icon(wx)

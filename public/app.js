@@ -3,6 +3,16 @@
  * 模組: Leaflet.js 地圖初始化、Marker 渲染、多時段切換、分區篩選、即時警特報與視覺化圖表
  */
 
+// HTML 跳脫輔助函式，防止 DOM XSS
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // 應用程式全域狀態
 const state = {
   map: null,
@@ -201,11 +211,11 @@ function initWarnings() {
   function renderWarningModalContent() {
     if (!modalContent) return;
     modalContent.innerHTML = state.warnings.map(w => {
-      const counties = (w.affected_counties || []).map(c => `<span class="warning-county-badge">${c}</span>`).join('');
+      const counties = (w.affected_counties || []).map(c => `<span class="warning-county-badge">${escapeHtml(c)}</span>`).join('');
       return `
         <div class="warning-card-item">
-          <div class="warning-item-title">🚨 ${w.title || w.hazard}</div>
-          <p class="warning-item-desc">${w.description || '無詳細說明'}</p>
+          <div class="warning-item-title">🚨 ${escapeHtml(w.title || w.hazard)}</div>
+          <p class="warning-item-desc">${escapeHtml(w.description || '無詳細說明')}</p>
           <div style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 6px;">影響地區：</div>
           <div class="warning-counties-chips">${counties || '<span style="color:#94a3b8;">全台多處</span>'}</div>
         </div>
@@ -287,12 +297,20 @@ function renderMarkers() {
     const pop = fc.pop ?? 0;
     const isSelected = state.selectedCounty === countyName;
 
+    const safeCounty = escapeHtml(countyName);
+    const safeIcon = escapeHtml(icon);
+    const safeMinT = escapeHtml(minT);
+    const safeMaxT = escapeHtml(maxT);
+    const safeWx = escapeHtml(fc.wx || '晴時多雲');
+    const safeCi = escapeHtml(fc.ci || '舒適');
+    const safePop = escapeHtml(pop);
+
     // 自訂氣泡標籤 HTML
     const markerHtml = `
-      <div class="custom-weather-marker ${isSelected ? 'active-selected' : ''} ${pop >= 50 ? 'high-rain' : ''} ${maxT >= 33 ? 'hot' : ''}" id="marker-${countyName}">
-        <span class="marker-icon">${icon}</span>
-        <span class="marker-name">${countyName}</span>
-        <span class="marker-temp">${minT}°~${maxT}°</span>
+      <div class="custom-weather-marker ${isSelected ? 'active-selected' : ''} ${pop >= 50 ? 'high-rain' : ''} ${maxT >= 33 ? 'hot' : ''}" id="marker-${safeCounty}">
+        <span class="marker-icon">${safeIcon}</span>
+        <span class="marker-name">${safeCounty}</span>
+        <span class="marker-temp">${safeMinT}°~${safeMaxT}°</span>
       </div>
     `;
 
@@ -309,24 +327,24 @@ function renderMarkers() {
     const popupHtml = `
       <div class="popup-box">
         <div class="popup-title">
-          <span>${countyName}</span>
-          <span style="font-size: 1.3rem;">${icon}</span>
+          <span>${safeCounty}</span>
+          <span style="font-size: 1.3rem;">${safeIcon}</span>
         </div>
         <div class="popup-row">
           <span>天氣現象</span>
-          <span class="popup-val">${fc.wx || '晴時多雲'}</span>
+          <span class="popup-val">${safeWx}</span>
         </div>
         <div class="popup-row">
           <span>預測氣溫</span>
-          <span class="popup-val" style="color: #38bdf8;">${minT}°C ~ ${maxT}°C</span>
+          <span class="popup-val" style="color: #38bdf8;">${safeMinT}°C ~ ${safeMaxT}°C</span>
         </div>
         <div class="popup-row">
           <span>降雨機率</span>
-          <span class="popup-val" style="color: ${pop >= 30 ? '#818cf8' : '#34d399'};">${pop}%</span>
+          <span class="popup-val" style="color: ${pop >= 30 ? '#818cf8' : '#34d399'};">${safePop}%</span>
         </div>
         <div class="popup-row">
           <span>體感指數</span>
-          <span class="popup-val">${fc.ci || '舒適'}</span>
+          <span class="popup-val">${safeCi}</span>
         </div>
       </div>
     `;
@@ -431,18 +449,18 @@ function updateDrawerContent(countyName) {
 
       card.innerHTML = `
         <div class="timeline-top-row">
-          <span class="timeline-slot-badge">${slotName}</span>
+          <span class="timeline-slot-badge">${escapeHtml(slotName)}</span>
           <div class="timeline-wx-info">
-            <span>${forecast.icon}</span>
-            <span>${forecast.wx}</span>
+            <span>${escapeHtml(forecast.icon)}</span>
+            <span>${escapeHtml(forecast.wx)}</span>
           </div>
-          <span class="timeline-temp-badge">${forecast.min_t}°~${forecast.max_t}°C</span>
+          <span class="timeline-temp-badge">${escapeHtml(forecast.min_t)}°~${escapeHtml(forecast.max_t)}°C</span>
         </div>
         <div class="timeline-bar-wrapper">
           <div class="timeline-bar-bg">
-            <div class="timeline-bar-fill" style="width: ${Math.max(popVal, 8)}%; background: ${barColor};"></div>
+            <div class="timeline-bar-fill" style="width: ${Math.max(Number(popVal) || 0, 8)}%; background: ${barColor};"></div>
           </div>
-          <span class="timeline-bar-label">☔ ${popVal}%</span>
+          <span class="timeline-bar-label">☔ ${escapeHtml(popVal)}%</span>
         </div>
       `;
 
@@ -542,10 +560,11 @@ function initSearch() {
 
     suggestionsBox.innerHTML = matches.map(item => {
       const fc = item.forecasts ? item.forecasts[state.activeSlotIndex] : (item.current || {});
+      const safeCounty = escapeHtml(item.county);
       return `
-        <div class="suggestion-item" data-county="${item.county}">
-          <span>${item.county}</span>
-          <span style="color:#38bdf8;">${fc.icon || '☀️'} ${fc.min_t}°~${fc.max_t}°C</span>
+        <div class="suggestion-item" data-county="${safeCounty}">
+          <span>${safeCounty}</span>
+          <span style="color:#38bdf8;">${escapeHtml(fc.icon || '☀️')} ${escapeHtml(fc.min_t)}°~${escapeHtml(fc.max_t)}°C</span>
         </div>
       `;
     }).join('');
